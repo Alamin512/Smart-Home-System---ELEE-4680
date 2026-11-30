@@ -5,10 +5,25 @@ Remote smart home control and telemetry system operating across residential NAT 
 ## Team & Task Ownership
 * **Jacob Yousif:** Network topology, ESP32/Raspberry Pi edge hub setup, hardware actuation (T1, T3)
 * **Al' Amin Ahmed:** Repository management, JSON message specification, web dashboard, system integration (T1, T4, T5)
-* **Nate Storrs:** Cloud MQTT broker setup, TLS authentication, Wireshark packet capture & latency benchmarking (T2, T6)
+* **Nate Storrs:** Cloud MQTT broker setup, TLS authentication, Wireshark packet capture and latency benchmarking (T2, T6)
 
 ## System Architecture
-`Remote Web Client (External Wi-Fi)` $\leftrightarrow$ `HTTPS / WSS` $\leftrightarrow$ `Cloud Gateway (REST API + MQTT Broker, Port 8883)` $\leftrightarrow$ `MQTT/TLS 1.3` $\leftrightarrow$ `Home Edge Hub (ESP32 / Raspberry Pi)` $\leftrightarrow$ `GPIO` $\leftrightarrow$ `LED Relay`
+
+```text
+Remote Web Client (External Wi-Fi)
+        |
+   HTTPS / WSS
+        v
+Cloud Gateway (REST API + MQTT Broker, Port 8883)
+        |
+   MQTT / TLS 1.3
+        v
+Home Edge Hub (ESP32 / Raspberry Pi)
+        |
+      GPIO
+        v
+Physical Device (LED Relay)
+```
 
 ## MQTT Protocol & Topic Specification
 All broker connections require TLS 1.3 encryption on port `8883` and token/password authentication.
@@ -25,7 +40,7 @@ All broker connections require TLS 1.3 encryption on port `8883` and token/passw
 Sent from the cloud gateway to the home edge hub when a user toggles the dashboard control.
 
 * **Required fields:** `msg_id` (string), `device_id` (string), `action` (`"ON"` | `"OFF"` | `"TOGGLE"`), `timestamp` (integer Unix epoch seconds)
-* **Validation rule:** Reject payloads missing any required key or containing unknown keys (`additionalProperties: false`).
+* **Validation rule:** Reject payloads missing any required key or containing unknown keys.
 
 ```json
 {
