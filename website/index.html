@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -11,6 +10,7 @@
 
     <header class="header">
         <div class="brand">Smart Home</div>
+        <span class="course">ELEE 4680</span>
     </header>
 
     <div class="layout">
@@ -29,8 +29,19 @@
 
             <div class="page-heading">
                 <h1>Dashboard</h1>
-                <p>Manage and monitor your smart home.</p>
+                <p>Manage and monitor your smart home over MQTT/TLS.</p>
             </div>
+
+            <section class="system-section">
+                <h2>Broker Connection</h2>
+
+                <div class="card connect-form">
+                    <input id="mqtt-user" type="text" value="cloud_gw_01" placeholder="Username">
+                    <input id="mqtt-pass" type="password" placeholder="EMQX Password">
+                    <button id="mqtt-connect" class="btn btn-primary">Connect</button>
+                </div>
+                <!-- Keeps broker credentials out of public GitHub commits -->
+            </section>
 
             <section class="devices-section">
                 <h2>My Devices</h2>
@@ -57,17 +68,17 @@
 
                             <div class="device-info">
                                 <h3>LED Light</h3>
-                                <p>Room 1</p>
+                                <p>Room 1 (led_01)</p>
                             </div>
 
-                            <span class="status-badge">
+                            <span id="hub-badge" class="status-badge">
                                 Not connected
                             </span>
                         </div>
 
                         <div class="device-state">
                             <span>Device state</span>
-                            <strong id="led-state">—</strong>
+                            <strong id="led-state">--</strong>
                         </div>
 
                         <div class="device-controls">
@@ -80,28 +91,41 @@
                             </button>
                         </div>
 
+                        <div id="alert-banner" class="alert-banner hidden"></div>
+                        <!-- Displays command acknowledgments and 3-second UI timeouts -->
+
                     </div>
 
                 </div>
             </section>
 
             <section class="system-section">
-                <h2>System Overview Examples</h2>
+                <div class="section-header">
+                    <h2>System Overview</h2>
+                    <button id="export-csv" class="btn btn-secondary btn-compact" disabled>
+                        Export Latency CSV
+                    </button>
+                </div>
 
                 <div class="card">
                     <div class="info-row">
                         <span>Connection status</span>
-                        <strong id="connection-status">—</strong>
+                        <strong id="connection-status">Disconnected</strong>
                     </div>
 
                     <div class="info-row">
-                        <span>Signal strength</span>
-                        <strong id="signal-strength">—</strong>
+                        <span>Signal strength (RSSI)</span>
+                        <strong id="signal-strength">--</strong>
+                    </div>
+
+                    <div class="info-row">
+                        <span>Round-trip latency</span>
+                        <strong id="latency-ms">--</strong>
                     </div>
 
                     <div class="info-row">
                         <span>Last response</span>
-                        <strong id="last-response">—</strong>
+                        <strong id="last-response">--</strong>
                     </div>
                 </div>
             </section>
@@ -114,6 +138,8 @@
 
     </div>
 
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
     <script src="script.js"></script>
+    <!-- Loads MQTT.js before the dashboard controller -->
 </body>
 </html>
