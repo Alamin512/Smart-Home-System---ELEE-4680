@@ -1,0 +1,10 @@
+{
+    "tuya_endpoint": "TUYA_API_ENDPOINT",
+    "tuya_access_id": "TUYA_ACCESS_ID",
+    "tuya_access_secret": "TUYA_ACCESS_SECRET",
+    "device_id": "TUYA_DEVICE_ID",
+    "power_code": "switch_led",
+    "mqtt_host": "l68ecd8c.ala.us-east-1.emqxsl.com",
+    "mqtt_username": "YOUR_MQTT_USERNAME",
+    "mqtt_password": "YOUR_MQTT_PASSWORD"
+}
