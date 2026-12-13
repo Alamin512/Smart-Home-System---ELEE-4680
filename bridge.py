@@ -8,15 +8,20 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("bridge")
 
+
 HOST, PORT = os.environ["MQTT_HOST"], int(os.getenv("MQTT_PORT", "8883"))
 USER, PASS = os.environ["MQTT_USER"], os.environ["MQTT_PASS"]
 CA = os.getenv("MQTT_CA", "emqxsl-ca.crt")
-BULB_NAME = os.environ["CYNC_BULB_NAME"]
+TARGET_ID = os.environ["CYNC_DEVICE_ID"]
 DEVICE_ID = os.getenv("DEVICE_ID", "cync_bulb_01")
 
 T_SET = "home/room1/bulb/set"
 T_STATUS = "home/room1/bulb/status"
 T_LWT = "home/room1/bulb/bridge"       # "online"/"offline" (Last Will)
+
+T_HB = "home/room1/bulb/heartbeat"     # live heartbeat every 5 s (not retained)
+T_INFO = "home/room1/bulb/info"        # bulb metadata (retained)
+RATED_WATTS = float(os.getenv("BULB_RATED_WATTS", "9.5"))
 
 mqtt = None      # live MQTT client, set by the main loop
 pending = {}     # cync device id -> Future resolved when Cync reports new state
@@ -34,6 +39,36 @@ def state_of(dev):
             "rgb": getattr(dev, "rgb", None)}
 
 
+def info_of(dev):
+    caps = getattr(dev, "capabilities", None)
+    try:
+        caps = sorted(str(c) for c in caps)
+    except TypeError:
+        caps = str(caps)
+    return {"name": getattr(dev, "name", None), "cync_id": str(dev.device_id),
+            "mac": getattr(dev, "mac", None),
+            "model": "Full Color Direct Connect A19 (3in1)",
+            "product_id": str(getattr(dev, "product_id", None)),
+            "home_id": str(getattr(dev, "parent_home_id", None)),
+            "color_mode": str(getattr(dev, "color_mode", None)),
+            "capabilities": caps,
+            "firmware": os.getenv("BULB_FIRMWARE") or None,
+            "rated_watts": RATED_WATTS, "lumens": 800, "voltage": 120}
+
+
+async def heartbeat(client, bulb):
+    """Tells the dashboard the bridge process is alive (and what Cync reports)."""
+    try:
+        while True:
+            await client.publish(T_HB, json.dumps({
+                "ts": int(time.time()),
+                "bulb_online": getattr(bulb, "is_online", None),
+                "bulb_wifi": getattr(bulb, "wifi_connected", None)}), qos=0)
+            await asyncio.sleep(5)
+    except aiomqtt.MqttError:
+        pass   # the main loop notices the dropped connection and reconnects
+
+
 async def publish_status(msg_id, ack, state, latency_ms=None):
     payload = {"msg_id": msg_id, "device_id": DEVICE_ID, "value": state,
                "rssi": None, "ack_status": ack, "latency_ms": latency_ms,
@@ -48,7 +83,7 @@ async def on_cync_update(update_data):
         fut = pending.get(dev_id)
         if fut and not fut.done():
             fut.set_result(dev)                     # answers a command
-        elif mqtt and getattr(dev, "name", None) == BULB_NAME:
+        elif mqtt and str(dev_id) == TARGET_ID:
             await publish_status("state-change", "unsolicited", state_of(dev))
 
 
@@ -58,6 +93,7 @@ async def handle_command(bulb, raw):
         cmd = json.loads(raw)
         msg_id = cmd.get("msg_id", "?")
         if cmd["device_id"] != DEVICE_ID:
+            log.warning("ignored %s: device_id %r != %r", msg_id, cmd["device_id"], DEVICE_ID)
             return
         action = str(cmd["action"]).upper()
         if action not in ("ON", "OFF"):
@@ -82,9 +118,15 @@ async def handle_command(bulb, raw):
     fut = asyncio.get_running_loop().create_future()
     pending[bulb.device_id] = fut
     try:
-        # set_combo(power, brightness, color_temp, rgb) - verify in Step 5
-        await maybe_await(bulb.set_combo(action == "ON", brightness, None,
-                                         tuple(rgb) if rgb else None))
+        async def send_to_cync():
+            if action == "OFF":
+                await maybe_await(bulb.turn_off())
+            else:
+                b = int(brightness) if brightness is not None else (bulb.brightness or 100)
+                await maybe_await(bulb.set_combo(
+                    True, b, None, tuple(int(c) for c in rgb) if rgb else None))
+
+        await asyncio.wait_for(send_to_cync(), timeout=8)
         try:
             dev = await asyncio.wait_for(fut, timeout=3)   # plan's 3 s UI timeout
             ack = "confirmed"
@@ -92,6 +134,9 @@ async def handle_command(bulb, raw):
             dev, ack = bulb, "unconfirmed"
         await publish_status(msg_id, ack, state_of(dev),
                              round((time.monotonic() - t0) * 1000))
+    except asyncio.TimeoutError:
+        log.error("pycync call did not finish in 8 s - Cync command channel not responding")
+        await publish_status(msg_id, "error", None)
     except Exception:
         log.exception("command %s failed", msg_id)
         await publish_status(msg_id, "error", None)
@@ -128,7 +173,7 @@ async def main():
             return
 
         cync.set_update_callback(on_cync_update)
-        bulb = next(d for d in devices if getattr(d, "name", None) == BULB_NAME)
+        bulb = next(d for d in devices if str(d.device_id) == TARGET_ID)
 
         tls = aiomqtt.TLSParameters(ca_certs=CA)
         will = aiomqtt.Will(T_LWT, "offline", qos=1, retain=True)
@@ -140,15 +185,26 @@ async def main():
                         protocol=aiomqtt.ProtocolVersion.V5) as client:
                     mqtt = client
                     await client.publish(T_LWT, "online", qos=1, retain=True)
+                    await client.publish(T_INFO, json.dumps(info_of(bulb), default=str),
+                                         qos=1, retain=True)
                     await client.subscribe(T_SET, qos=1)
                     await publish_status("boot", "online", state_of(bulb))
                     log.info("bridge ready, listening on %s", T_SET)
-                    async for m in client.messages:
-                        await handle_command(bulb, m.payload)
+                    hb = asyncio.create_task(heartbeat(client, bulb))
+                    try:
+                        async for m in client.messages:
+                            await handle_command(bulb, m.payload)
+                    finally:
+                        hb.cancel()
+                        try:   # a clean disconnect (Ctrl+C) discards the Last Will, so say it ourselves
+                            await asyncio.wait_for(
+                                client.publish(T_LWT, "offline", qos=1, retain=True), 2)
+                        except Exception:
+                            pass
             except aiomqtt.MqttError as e:
                 mqtt = None
                 log.warning("MQTT dropped (%s); retrying in 5 s", e)
                 await asyncio.sleep(5)
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(main(), loop_factory=asyncio.SelectorEventLoop)
