@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Home Dashboard</title>
+<style>
+:root{--bg:#f4f5f8;--card:#fff;--text:#1b1f24;--muted:#667085;--line:#dfe3e8;--accent:#3b5bdb;--ok:#2f9e44;--warn:#d9780a;--bad:#d6336c;--off:#c9ced6;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1216;--card:#181c22;--text:#e8ebef;--muted:#98a2b3;--line:#2a3039;--accent:#748ffc;--ok:#51cf66;--warn:#fcc419;--bad:#f06595;--off:#3a414b;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:880px;margin:0 auto;padding:20px 16px 40px;display:grid;gap:14px}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+h1{font-size:20px;margin:0}
+.pills{display:flex;gap:8px;flex-wrap:wrap}
+.pill{padding:3px 10px;border-radius:99px;border:1px solid var(--line);background:var(--card);font-size:13px;color:var(--muted)}
+.pill.ok{color:var(--ok);border-color:var(--ok)}.pill.warn{color:var(--warn);border-color:var(--warn)}.pill.bad{color:var(--bad);border-color:var(--bad)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card h2{font-size:14px;margin:0 0 12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+details.card summary{cursor:pointer;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:12px}
+label{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+input[type=text],input[type=password],input[type=number]{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
+button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--accent)}
+button:disabled,input:disabled{opacity:.45;cursor:not-allowed}
+.bulb{display:grid;grid-template-columns:140px 1fr;gap:20px;align-items:center}
+@media (max-width:560px){.bulb{grid-template-columns:1fr;justify-items:center}}
+.swatch{width:110px;height:110px;border-radius:50%;background:var(--off);transition:background .3s,box-shadow .3s}
+.ctrls{display:grid;gap:12px;width:100%}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.switch{width:56px;height:30px;border-radius:99px;border:0;padding:0;background:var(--off);position:relative}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .2s}
+.switch[aria-checked=true]{background:var(--ok)}.switch[aria-checked=true]::after{left:29px}
+input[type=range]{flex:1;min-width:140px}
+input[type=color]{width:44px;height:32px;padding:0;border:1px solid var(--line);border-radius:6px;background:none}
+.steps{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px}
+.step{flex:1;min-width:120px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);font-size:13px;color:var(--muted)}
+.step.done{border-color:var(--ok);color:var(--ok)}.step.warn{border-color:var(--warn);color:var(--warn)}.step.bad{border-color:var(--bad);color:var(--bad)}
+#msg{min-height:20px;margin-top:8px;font-size:13px;color:var(--muted)}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.metric b{display:block;font-size:22px}.metric span{font-size:12px;color:var(--muted)}
+#log{max-height:240px;overflow:auto;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;display:grid;gap:2px}
+#log div{white-space:pre-wrap;word-break:break-all}
+.info-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 14px}
+.info-grid .tile{display:flex;flex-direction:column;gap:3px;min-width:0}
+.info-grid .tile span{font-size:12px;color:var(--muted)}
+.info-grid .tile b{font-size:15px;font-weight:600;overflow-wrap:anywhere}
+@media (max-width:640px){.info-grid{grid-template-columns:repeat(2,1fr)}}
+.in{color:var(--ok)}.out{color:var(--accent)}.sys{color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Smart Home Dashboard</h1>
+  <div class="pills"><span id="p-broker" class="pill">broker: disconnected</span><span id="p-bridge" class="pill">bridge: unknown</span></div>
+</header>
+
+<details class="card" id="conn" open>
+  <summary>Connection (MQTT v5 over WSS)</summary>
+  <div class="grid">
+    <label>Broker host<input id="host" type="text" value="l68ecd8c.ala.us-east-1.emqxsl.com"></label>
+    <label>WSS port<input id="port" type="number" value="8084"></label>
+    <label>Username<input id="user" type="text" autocomplete="username"></label>
+    <label>Password<input id="pass" type="password" autocomplete="current-password"></label>
+    <label>Device ID<input id="dev" type="text" value="cync_bulb_01"></label>
+  </div>
+  <div class="row" style="margin-top:12px"><button id="btn-conn">Connect</button><span style="font-size:12px;color:var(--muted)">Credentials are typed here, never stored in the page source. Kept for this browser tab only.</span></div>
+</details>
+
+<section class="card">
+  <h2>Basement light</h2>
+  <div class="bulb">
+    <div class="swatch" id="swatch"></div>
+    <div class="ctrls">
+      <div class="row"><button class="switch" id="sw" role="switch" aria-checked="false" aria-label="Power" disabled></button><b id="state">State unknown</b></div>
+      <div class="row"><label style="flex:1;min-width:200px"><span>Brightness: <span id="bri-v">80</span>%</span><input id="bri" type="range" min="1" max="100" value="80"></label></div>
+      <div class="row"><input id="col" type="color" value="#ff2d95"><label style="display:flex;gap:6px;align-items:center;grid-auto-flow:column"><input id="usecol" type="checkbox"> send color</label><button id="apply" class="ghost" disabled>Apply brightness / color</button></div>
+    </div>
+  </div>
+  <div class="steps">
+    <div class="step" id="s1">1 · Published</div>
+    <div class="step" id="s2">2 · Broker PUBACK</div>
+    <div class="step" id="s3">3 · Bridge confirmed</div>
+  </div>
+  <div id="msg"></div>
+</section>
+
+<section class="card">
+  <h2>Bulb details</h2>
+  <div class="info-grid" id="info"></div>
+  <p style="font-size:12px;color:var(--muted);margin:10px 0 0">Cync bulbs do not report real power use. Power and energy are estimates: rated wattage × brightness.</p>
+</section>
+
+<section class="card">
+  <h2>Measurements</h2>
+  <div class="metrics">
+    <div class="metric"><b id="m-rtt">–</b><span>click → confirmation (ms)</span></div>
+    <div class="metric"><b id="m-puback">–</b><span>publish → broker PUBACK (ms)</span></div>
+    <div class="metric"><b id="m-bridge">–</b><span>bridge → Cync round trip (ms)</span></div>
+    <div class="metric"><b id="m-avg">–</b><span>average of last 10 (ms)</span></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Message log</h2>
+  <div id="log"></div>
+</section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const T_SET = "home/room1/bulb/set", T_STATUS = "home/room1/bulb/status", T_BRIDGE = "home/room1/bulb/bridge", T_HB = "home/room1/bulb/heartbeat", T_INFO = "home/room1/bulb/info";
+// The bridge waits up to 3 s for Cync to confirm, so 4 s lets its "unconfirmed" reply arrive.
+// Set to 3000 to match the 3-second UI timeout in the project plan exactly.
+const UI_TIMEOUT = 4000;
+
+let client = null, bridgeUp = false, inflight = null, isOn = false;
+let lastHb = 0, connectedAt = 0, lastState = null, info = null, hbData = null, energyWh = 0;
+const rtts = [];
+
+const store = {
+  get(k){ try { return sessionStorage.getItem(k); } catch(e){ return null; } },
+  set(k,v){ try { sessionStorage.setItem(k,v); } catch(e){} }
+};
+["host","port","user","pass","dev"].forEach(id => { const v = store.get("sh_"+id); if (v !== null) $(id).value = v; });
+
+function pill(id, text, cls){ const el = $("p-"+id); el.textContent = id + ": " + text; el.className = "pill " + (cls||""); }
+function log(dir, topic, text){
+  const d = document.createElement("div"); d.className = dir;
+  d.textContent = new Date().toLocaleTimeString() + "  " + ({in:"←",out:"→",sys:"·"}[dir]) + " " + (topic ? topic + "  " : "") + text;
+  const box = $("log"); box.prepend(d); while (box.children.length > 60) box.lastChild.remove();
+}
+function steps(a,b,c){ ["s1","s2","s3"].forEach((id,i) => $(id).className = "step " + ([a,b,c][i]||"")); }
+function canSend(){ return client && client.connected && bridgeUp && !inflight; }
+function refresh(){ const ok = canSend(); $("sw").disabled = !ok; $("apply").disabled = !ok; }
+function setMsg(t){ $("msg").textContent = t; }
+
+let lastBridge = null;
+function checkBridge(){
+  const now = performance.now();
+  let s = "unknown";
+  if (client && client.connected) {
+    if (lastHb > 0 && now - lastHb < 12000) s = "up";
+    else if (lastHb === 0 && now - connectedAt < 8000) s = "checking";
+    else s = "down";
+  }
+  bridgeUp = s === "up";
+  if (s === "up") pill("bridge","online","ok");
+  else if (s === "checking") pill("bridge","checking…","warn");
+  else if (s === "down") pill("bridge","not running","bad");
+  else pill("bridge","unknown","");
+  if (s === "down" && lastBridge !== "down") setMsg("Bridge is not running. Start bridge.py on the home computer; commands are disabled until it is.");
+  if (s === "up" && lastBridge === "down") setMsg("Bridge is back online.");
+  lastBridge = s;
+  draw(); drawInfo(); refresh();
+}
+
+function render(v){ if (v) { lastState = v; draw(); } }
+function draw(){
+  const v = lastState; if (!v) return;
+  isOn = v.on === true;
+  $("sw").setAttribute("aria-checked", String(isOn));
+  const bri = typeof v.brightness === "number" ? v.brightness : null;
+  $("state").textContent = (isOn ? "On" : v.on === false ? "Off" : "State unknown") + (isOn && bri !== null ? " · " + bri + "%" : "") + (bridgeUp ? "" : " (last known)");
+  const sw = $("swatch");
+  if (isOn) {
+    const c = Array.isArray(v.rgb) && v.rgb.length === 3 ? v.rgb : [255,214,150];
+    const a = bri !== null ? Math.max(0.25, bri/100) : 1;
+    sw.style.background = `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+    sw.style.boxShadow = `0 0 40px rgba(${c[0]},${c[1]},${c[2]},${a*0.7})`;
+  } else { sw.style.background = ""; sw.style.boxShadow = "none"; }
+}
+
+function estWatts(){
+  if (!bridgeUp || !info || !lastState || lastState.on !== true) return 0;
+  const b = typeof lastState.brightness === "number" ? lastState.brightness : 100;
+  return info.rated_watts * b / 100;
+}
+function drawInfo(){
+  const i = info || {}, h = hbData || {};
+  const yn = x => !bridgeUp ? null : x === true ? "yes" : x === false ? "no" : null;
+  const rows = [
+    ["Name", i.name],
+    ["Model", i.model],
+    ["Cync ID", i.cync_id],
+    ["MAC", i.mac],
+    ["Online (Cync)", yn(h.bulb_online)],
+    ["Wi-Fi connected", yn(h.bulb_wifi)],
+    ["Firmware", i.firmware],
+    ["Rated power", i.rated_watts != null ? i.rated_watts + " W" : null],
+    ["Rated output", i.lumens ? i.lumens + " lm @ " + i.voltage + " V" : null],
+    ["Est. draw now", i.rated_watts != null && bridgeUp ? estWatts().toFixed(1) + " W (est.)" : null],
+    ["Est. energy this session", i.rated_watts != null ? energyWh.toFixed(3) + " Wh" : null]
+  ];
+  $("info").replaceChildren(...rows.map(([k, v, cls]) => {
+    const d = document.createElement("div"); d.className = "tile" + (cls ? " " + cls : "");
+    const l = document.createElement("span"); l.textContent = k;
+    const b = document.createElement("b"); b.textContent = v == null || v === "" ? "–" : String(v);
+    d.append(l, b); return d;
+  }));
+}
+
+function connect(){
+  ["host","port","user","pass","dev"].forEach(id => store.set("sh_"+id, $(id).value));
+  const url = `wss://${$("host").value.trim()}:${$("port").value.trim()}/mqtt`;
+  pill("broker","connecting…","warn"); log("sys","","connecting to " + url);
+  client = mqtt.connect(url, {
+    username: $("user").value, password: $("pass").value,
+    clientId: "web_dash_" + Math.random().toString(16).slice(2,8),
+    protocolVersion: 5, clean: true, keepalive: 30, reconnectPeriod: 3000, connectTimeout: 8000
+  });
+  client.on("connect", () => {
+    connectedAt = performance.now(); lastHb = 0; pill("broker","connected","ok"); log("sys","","connected (MQTT v5 over TLS)");
+    client.subscribe([T_STATUS, T_BRIDGE, T_HB, T_INFO], {qos:1}, (err, granted) => {
+      if (err || (granted||[]).some(g => g.qos > 2)) { log("sys","","subscribe denied - check the user’s ACL in EMQX"); setMsg("Subscribe was refused by the broker. Check the user’s authorization rules."); }
+      else { log("sys","","subscribed to status + bridge topics"); $("conn").open = false; }
+    });
+    refresh();
+  });
+  client.on("reconnect", () => pill("broker","reconnecting…","warn"));
+  client.on("close", () => { pill("broker","disconnected","bad"); lastHb = 0; checkBridge(); });
+  client.on("error", e => { log("sys","","error: " + e.message); setMsg("Connection error: " + e.message); });
+  client.on("message", onMessage);
+}
+
+function onMessage(topic, payload, packet){
+  const text = new TextDecoder().decode(payload);
+  if (topic !== T_HB) log("in", topic, text);
+  if (topic === T_BRIDGE) { if (text.trim() === "offline") { lastHb = 0; connectedAt = 0; checkBridge(); } return; }
+  if (topic === T_HB) {
+    if (packet && packet.retain) return;          // only live heartbeats count
+    try { hbData = JSON.parse(text); } catch(e) { return; }
+    lastHb = performance.now(); checkBridge(); return;
+  }
+  if (topic === T_INFO) { try { info = JSON.parse(text); } catch(e) {} drawInfo(); return; }
+  if (topic !== T_STATUS) return;
+  let d; try { d = JSON.parse(text); } catch(e){ return; }
+  render(d.value);
+  if (inflight && d.msg_id === inflight.id) finish(d);
+}
+
+function finish(d){
+  clearTimeout(inflight.timer);
+  const rtt = Math.round(performance.now() - inflight.t0);
+  $("m-rtt").textContent = rtt;
+  if (typeof d.latency_ms === "number") $("m-bridge").textContent = d.latency_ms;
+  const ack = d.ack_status;
+  if (ack === "confirmed") {
+    steps("done","done","done"); setMsg("Confirmed by the bulb via the Cync cloud in " + rtt + " ms.");
+    rtts.push(rtt); if (rtts.length > 10) rtts.shift();
+    $("m-avg").textContent = Math.round(rtts.reduce((a,b)=>a+b,0)/rtts.length);
+  } else if (ack === "unconfirmed") {
+    steps("done","done","warn"); setMsg("Bridge sent the command but Cync did not confirm it in time.");
+  } else {
+    steps("done","done","bad"); setMsg("Bridge reported: " + ack + ". Check the bridge log.");
+  }
+  inflight = null; refresh();
+}
+
+function send(action){
+  if (!canSend()) return;
+  const id = "web-" + Date.now().toString(36) + Math.floor(Math.random()*1000);
+  const cmd = { msg_id:id, device_id:$("dev").value.trim(), action, timestamp:Math.floor(Date.now()/1000) };
+  if (action === "ON") {
+    cmd.brightness = +$("bri").value;
+    if ($("usecol").checked) { const h = $("col").value; cmd.rgb = [1,3,5].map(i => parseInt(h.slice(i,i+2),16)); }
+  }
+  const t0 = performance.now();
+  inflight = { id, t0, timer: setTimeout(() => {
+    steps("done", inflight && inflight.acked ? "done" : "bad", "bad");
+    setMsg("No confirmation within " + UI_TIMEOUT/1000 + " s. The command may still be applied; state will update if it arrives.");
+    inflight = null; refresh();
+  }, UI_TIMEOUT) };
+  steps("done","",""); setMsg("Command sent…"); refresh();
+  const body = JSON.stringify(cmd); log("out", T_SET, body);
+  client.publish(T_SET, body, {qos:1}, err => {
+    if (err) { clearTimeout(inflight.timer); steps("bad","",""); setMsg("Publish failed: " + err.message); inflight = null; refresh(); return; }
+    if (inflight && inflight.id === id) { inflight.acked = true; steps("done","done",""); $("m-puback").textContent = Math.round(performance.now() - t0); }
+  });
+}
+
+$("btn-conn").onclick = () => { if (client) { client.end(true); client = null; } connect(); };
+$("sw").onclick = () => send(isOn ? "OFF" : "ON");
+$("apply").onclick = () => send("ON");
+$("bri").oninput = e => { $("bri-v").textContent = e.target.value; };
+$("col").oninput = () => { $("usecol").checked = true; };
+setInterval(() => { energyWh += estWatts() / 3600; checkBridge(); }, 1000);
+drawInfo();
+</script>
+</body>
+</html>
