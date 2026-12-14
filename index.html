@@ -42,7 +42,11 @@ input[type=color]{width:44px;height:32px;padding:0;border:1px solid var(--line);
 .metric b{display:block;font-size:22px}.metric span{font-size:12px;color:var(--muted)}
 #log{max-height:240px;overflow:auto;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;display:grid;gap:2px}
 #log div{white-space:pre-wrap;word-break:break-all}
-#info .metric b{font-size:15px;word-break:break-all}
+.info-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 14px}
+.info-grid .tile{display:flex;flex-direction:column;gap:3px;min-width:0}
+.info-grid .tile span{font-size:12px;color:var(--muted)}
+.info-grid .tile b{font-size:15px;font-weight:600;overflow-wrap:anywhere}
+@media (max-width:640px){.info-grid{grid-template-columns:repeat(2,1fr)}}
 .in{color:var(--ok)}.out{color:var(--accent)}.sys{color:var(--muted)}
 </style>
 </head>
@@ -85,7 +89,7 @@ input[type=color]{width:44px;height:32px;padding:0;border:1px solid var(--line);
 
 <section class="card">
   <h2>Bulb details</h2>
-  <div class="metrics" id="info"></div>
+  <div class="info-grid" id="info"></div>
   <p style="font-size:12px;color:var(--muted);margin:10px 0 0">Cync bulbs do not report real power use. Power and energy are estimates: rated wattage × brightness.</p>
 </section>
 
@@ -179,19 +183,23 @@ function drawInfo(){
   const i = info || {}, h = hbData || {};
   const yn = x => !bridgeUp ? null : x === true ? "yes" : x === false ? "no" : null;
   const rows = [
-    ["Name", i.name], ["Model", i.model], ["Cync ID", i.cync_id], ["MAC", i.mac],
-    ["Online (Cync)", yn(h.bulb_online)], ["Wi-Fi connected", yn(h.bulb_wifi)],
-    , ["Firmware", i.firmware],
+    ["Name", i.name],
+    ["Model", i.model],
+    ["Cync ID", i.cync_id],
+    ["MAC", i.mac],
+    ["Online (Cync)", yn(h.bulb_online)],
+    ["Wi-Fi connected", yn(h.bulb_wifi)],
+    ["Firmware", i.firmware],
     ["Rated power", i.rated_watts != null ? i.rated_watts + " W" : null],
     ["Rated output", i.lumens ? i.lumens + " lm @ " + i.voltage + " V" : null],
     ["Est. draw now", i.rated_watts != null && bridgeUp ? estWatts().toFixed(1) + " W (est.)" : null],
     ["Est. energy this session", i.rated_watts != null ? energyWh.toFixed(3) + " Wh" : null]
   ];
-  $("info").replaceChildren(...rows.map(([k, v]) => {
-    const d = document.createElement("div"); d.className = "metric";
+  $("info").replaceChildren(...rows.map(([k, v, cls]) => {
+    const d = document.createElement("div"); d.className = "tile" + (cls ? " " + cls : "");
+    const l = document.createElement("span"); l.textContent = k;
     const b = document.createElement("b"); b.textContent = v == null || v === "" ? "–" : String(v);
-    const s = document.createElement("span"); s.textContent = k;
-    d.append(b, s); return d;
+    d.append(l, b); return d;
   }));
 }
 
