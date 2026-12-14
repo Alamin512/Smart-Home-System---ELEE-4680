@@ -181,7 +181,7 @@ function drawInfo(){
   const rows = [
     ["Name", i.name], ["Model", i.model], ["Cync ID", i.cync_id], ["MAC", i.mac],
     ["Online (Cync)", yn(h.bulb_online)], ["Wi-Fi connected", yn(h.bulb_wifi)],
-    ["Color mode", i.color_mode], ["Firmware", i.firmware],
+    , ["Firmware", i.firmware],
     ["Rated power", i.rated_watts != null ? i.rated_watts + " W" : null],
     ["Rated output", i.lumens ? i.lumens + " lm @ " + i.voltage + " V" : null],
     ["Est. draw now", i.rated_watts != null && bridgeUp ? estWatts().toFixed(1) + " W (est.)" : null],

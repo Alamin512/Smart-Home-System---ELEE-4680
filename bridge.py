@@ -50,7 +50,6 @@ def info_of(dev):
             "model": "Full Color Direct Connect A19 (3in1)",
             "product_id": str(getattr(dev, "product_id", None)),
             "home_id": str(getattr(dev, "parent_home_id", None)),
-            "color_mode": str(getattr(dev, "color_mode", None)),
             "capabilities": caps,
             "firmware": os.getenv("BULB_FIRMWARE") or None,
             "rated_watts": RATED_WATTS, "lumens": 800, "voltage": 120}
