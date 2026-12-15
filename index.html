@@ -1,494 +1,703 @@
-<!DOCTYPE html>  <!-- Declares HTML5 standards mode so CSS Grid and modern JS behave reliably -->
-<!--
-================================================================================
-index.html — Remote Smart Home Web Dashboard (MQTT v5.0 over WSS)
-================================================================================
-Role in the overall smart home system:
-In plain terms: this single webpage is your remote control that works from any
-browser on any Wi-Fi or cellular network. Because browsers cannot open raw TCP
-sockets on port 8883, index.html uses MQTT.js v5.10.1 to connect directly to
-EMQX Cloud Serverless over WebSocket Secure (WSS) on port 8084. You enter your
-EMQX credentials at runtime (saved only in tab sessionStorage), send QoS 1
-light commands to bridge.py at home, track the 3-step delivery pipeline and
-decomposed latency numbers, and rely on LWT + a 12-second heartbeat watchdog
-to lock controls whenever bridge.py goes offline.
--->
-<html lang="en">  <!-- Root HTML tag specifying English language for accessibility -->
-<head>  <!-- Metadata and embedded CSS stylesheet (no external CSS files required) -->
-<meta charset="utf-8">  <!-- UTF-8 encoding so arrows (←, →), dashes (–), and dots (·) render cleanly -->
-<meta name="viewport" content="width=device-width, initial-scale=1">  <!-- Responsive scaling on phones & desktops -->
-<title>Smart Home Dashboard</title>  <!-- Browser tab title -->
+<!DOCTYPE html>
+<html lang="en">
 
-<!-- ===========================================================================
-     SECTION A: EMBEDDED STYLESHEET (CSS)
-     Styles the responsive card layout, automatic light/dark themes, status
-     pills, sliding toggle switch, glowing bulb circle, 3-step pipeline colors,
-     and the 4-column (desktop) / 2-column (mobile) hardware details grid.
-     =========================================================================== -->
-<style>
-/* --- Theme Color Variables (Light Mode & Automatic OS Dark Mode) ---------- */
-/* Defines CSS variables (--bg, --ok, --bad, etc.) for light mode by default */
-:root{--bg:#f4f5f8;--card:#fff;--text:#1b1f24;--muted:#667085;--line:#dfe3e8;--accent:#3b5bdb;--ok:#2f9e44;--warn:#d9780a;--bad:#d6336c;--off:#c9ced6;color-scheme:light}
-/* Automatically overrides color variables when the user's OS prefers dark mode */
-@media (prefers-color-scheme:dark){:root{--bg:#0f1216;--card:#181c22;--text:#e8ebef;--muted:#98a2b3;--line:#2a3039;--accent:#748ffc;--ok:#51cf66;--warn:#fcc419;--bad:#f06595;--off:#3a414b;color-scheme:dark}}
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smart Home Dashboard</title>
+  <style>
+    /*CSS section*/
+    :root {
+      --bg: #f4f5f8;
+      --card: #fff;
+      --text: #1b1f24;
+      --muted: #667085;
+      --line: #dfe3e8;
+      --accent: #3b5bdb;
+      --ok: #2f9e44;
+      --warn: #d9780a;
+      --bad: #d6336c;
+      --off: #c9ced6;
+      color-scheme: light
+    }
 
-/* --- Base Page Layout, Typography, & Header Bar --------------------------- */
-*{box-sizing:border-box}  /* Makes padding/borders count inside element width so grids never overflow */
-/* Removes body margin and sets themed background, text color, and native OS UI font */
-body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-/* Centers an 880 px column and stacks all cards vertically with 14 px spacing */
-main{max-width:880px;margin:0 auto;padding:20px 16px 40px;display:grid;gap:14px}
-/* Places dashboard title left and status pills right, wrapping neatly on phones */
-header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
-h1{font-size:20px;margin:0}  /* Compact top page title */
+    /*Dashboard colors*/
+    @media (prefers-color-scheme:dark) {
+      :root {
+        --bg: #0f1216;
+        --card: #181c22;
+        --text: #e8ebef;
+        --muted: #98a2b3;
+        --line: #2a3039;
+        --accent: #748ffc;
+        --ok: #51cf66;
+        --warn: #fcc419;
+        --bad: #f06595;
+        --off: #3a414b;
+        color-scheme: dark
+      }
+    }
 
-/* --- Header Status Pills (Broker & Bridge Indicators) --------------------- */
-.pills{display:flex;gap:8px;flex-wrap:wrap}  /* Places broker and bridge badges side by side */
-/* Capsule badge style (neutral gray when unknown/disconnected) */
-.pill{padding:3px 10px;border-radius:99px;border:1px solid var(--line);background:var(--card);font-size:13px;color:var(--muted)}
-/* Green (.ok), amber (.warn), and red (.bad) pill border/text states */
-.pill.ok{color:var(--ok);border-color:var(--ok)}.pill.warn{color:var(--warn);border-color:var(--warn)}.pill.bad{color:var(--bad);border-color:var(--bad)}
+    /*Page Layout*/
+    * {
+      box-sizing: border-box
+    }
 
-/* --- Card Containers & Collapsible Connection Drawer ---------------------- */
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}  /* Rounded panel surface */
-/* Small uppercase card heading (e.g., "BASEMENT LIGHT", "MEASUREMENTS") */
-.card h2{font-size:14px;margin:0 0 12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
-details.card summary{cursor:pointer;font-weight:600}  /* Clickable header on Connection drawer */
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif
+    }
 
-/* --- Connection Form Inputs & Buttons ------------------------------------- */
-/* Responsive auto-wrapping grid (>= 170 px columns) for login fields */
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:12px}
-label{display:grid;gap:4px;font-size:13px;color:var(--muted)}  /* Stacks caption above input field */
-/* Shared rounded input styling for text, password, and port number boxes */
-input[type=text],input[type=password],input[type=number]{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
-/* Primary solid blue button (used for Connect) */
-button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
-button.ghost{background:transparent;color:var(--accent)}  /* Outlined secondary button (Apply) */
-button:disabled,input:disabled{opacity:.45;cursor:not-allowed}  /* Fades/locks controls when offline or busy */
+    main {
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 20px 16px 40px;
+      display: grid;
+      gap: 14px
+    }
 
-/* --- Bulb Preview Circle, Power Toggle Switch, & Color Controls ----------- */
-/* Two-column layout: 140 px glowing preview left, sliders/buttons right */
-.bulb{display:grid;grid-template-columns:140px 1fr;gap:20px;align-items:center}
-/* Stacks bulb preview above controls on narrow mobile screens (<= 560 px) */
-@media (max-width:560px){.bulb{grid-template-columns:1fr;justify-items:center}}
-/* Circular bulb preview with smooth color & glow animation transitions */
-.swatch{width:110px;height:110px;border-radius:50%;background:var(--off);transition:background .3s,box-shadow .3s}
-.ctrls{display:grid;gap:12px;width:100%}  /* Vertical stack of switch, brightness, and RGB rows */
-.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}  /* Flexible horizontal control row */
-/* Pill-shaped ON/OFF toggle track (gray when OFF) */
-.switch{width:56px;height:30px;border-radius:99px;border:0;padding:0;background:var(--off);position:relative}
-/* Sliding white circular knob inside the toggle switch */
-.switch::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .2s}
-/* Turns track green and slides knob right when aria-checked="true" */
-.switch[aria-checked=true]{background:var(--ok)}.switch[aria-checked=true]::after{left:29px}
-input[type=range]{flex:1;min-width:140px}  /* Lets brightness slider stretch cleanly */
-/* Compact square color swatch button for the HTML color picker */
-input[type=color]{width:44px;height:32px;padding:0;border:1px solid var(--line);border-radius:6px;background:none}
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between
+    }
 
-/* --- 3-Step Delivery Pipeline & Status Message Banner --------------------- */
-.steps{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px}  /* Row holding the 3 MQTT confirmation steps */
-/* Equal-width bordered stage badge */
-.step{flex:1;min-width:120px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);font-size:13px;color:var(--muted)}
-/* Pipeline badge states: done=green, unconfirmed=amber, error/timeout=red */
-.step.done{border-color:var(--ok);color:var(--ok)}.step.warn{border-color:var(--warn);color:var(--warn)}.step.bad{border-color:var(--bad);color:var(--bad)}
-#msg{min-height:20px;margin-top:8px;font-size:13px;color:var(--muted)}  /* Reserves height for feedback line */
+    h1 {
+      font-size: 20px;
+      margin: 0
+    }
 
-/* --- Latency Measurements, Message Log, & Bulb Details Info Grid ---------- */
-/* Auto-fitting grid for the 4 millisecond latency KPI counters */
-.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
-.metric b{display:block;font-size:22px}.metric span{font-size:12px;color:var(--muted)}  /* Bold ms value over label */
-/* Scrollable monospace MQTT traffic log (capped at 240 px height) */
-#log{max-height:240px;overflow:auto;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;display:grid;gap:2px}
-#log div{white-space:pre-wrap;word-break:break-all}  /* Wraps long JSON strings cleanly inside #log */
-.info-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 14px}  /* 4-column Bulb details tile grid */
-.info-grid .tile{display:flex;flex-direction:column;gap:3px;min-width:0}  /* Stacks label over value inside each tile */
-.info-grid .tile span{font-size:12px;color:var(--muted)}  /* Muted metadata field caption */
-.info-grid .tile b{font-size:15px;font-weight:600;overflow-wrap:anywhere}  /* Bold value; wraps long MACs/IDs */
-@media (max-width:640px){.info-grid{grid-template-columns:repeat(2,1fr)}}  /* Drops to 2 columns on mobile */
-/* Color-coding for Message log lines: incoming=green, outgoing=blue, system=gray */
-.in{color:var(--ok)}.out{color:var(--accent)}.sys{color:var(--muted)}
-</style>
+    /*Broker and Bridge connection status indicators*/
+    .pills {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap
+    }
+
+    .pill {
+      padding: 3px 10px;
+      border-radius: 99px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      font-size: 13px;
+      color: var(--muted)
+    }
+
+    .pill.ok {
+      color: var(--ok);
+      border-color: var(--ok)
+    }
+
+    .pill.warn {
+      color: var(--warn);
+      border-color: var(--warn)
+    }
+
+    .pill.bad {
+      color: var(--bad);
+      border-color: var(--bad)
+    }
+
+    /*Dashboard cards, connection fields and buttons*/
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 16px
+    }
+
+    .card h2 {
+      font-size: 14px;
+      margin: 0 0 12px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: .05em
+    }
+
+    details.card summary {
+      cursor: pointer;
+      font-weight: 600
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px;
+      margin-top: 12px
+    }
+
+    label {
+      display: grid;
+      gap: 4px;
+      font-size: 13px;
+      color: var(--muted)
+    }
+
+    input[type=text],
+    input[type=password],
+    input[type=number] {
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--bg);
+      color: var(--text);
+      font: inherit
+    }
+
+    button {
+      font: inherit;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #fff;
+      cursor: pointer
+    }
+
+    button.ghost {
+      background: transparent;
+      color: var(--accent)
+    }
+
+    button:disabled,
+    input:disabled {
+      opacity: .45;
+      cursor: not-allowed
+    }
+
+    /*Bulb visualization, power switch, brightness and color controls*/
+    .bulb {
+      display: grid;
+      grid-template-columns: 140px 1fr;
+      gap: 20px;
+      align-items: center
+    }
+
+    @media (max-width:560px) {
+      .bulb {
+        grid-template-columns: 1fr;
+        justify-items: center
+      }
+    }
+
+    .swatch {
+      width: 110px;
+      height: 110px;
+      border-radius: 50%;
+      background: var(--off);
+      transition: background .3s, box-shadow .3s
+    }
+
+    .ctrls {
+      display: grid;
+      gap: 12px;
+      width: 100%
+    }
+
+    .row {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap
+    }
+
+    .switch {
+      width: 56px;
+      height: 30px;
+      border-radius: 99px;
+      border: 0;
+      padding: 0;
+      background: var(--off);
+      position: relative
+    }
+
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #fff;
+      transition: left .2s
+    }
+
+    .switch[aria-checked=true] {
+      background: var(--ok)
+    }
+
+    .switch[aria-checked=true]::after {
+      left: 29px
+    }
+
+    input[type=range] {
+      flex: 1;
+      min-width: 140px
+    }
+
+    input[type=color] {
+      width: 44px;
+      height: 32px;
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: none
+    }
+
+    /*Visual feedback for MQTT command acknowledgment stages*/
+    .steps {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 14px
+    }
+
+    .step {
+      flex: 1;
+      min-width: 120px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      font-size: 13px;
+      color: var(--muted)
+    }
+
+    .step.done {
+      border-color: var(--ok);
+      color: var(--ok)
+    }
+
+    .step.warn {
+      border-color: var(--warn);
+      color: var(--warn)
+    }
+
+    .step.bad {
+      border-color: var(--bad);
+      color: var(--bad)
+    }
+
+    #msg {
+      min-height: 20px;
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--muted)
+    }
+
+    /*Display network performance and device measurements*/
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 10px
+    }
+
+    .metric b {
+      display: block;
+      font-size: 22px
+    }
+
+    .metric span {
+      font-size: 12px;
+      color: var(--muted)
+    }
+
+    #log {
+      max-height: 240px;
+      overflow: auto;
+      font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+      display: grid;
+      gap: 2px
+    }
+
+    #log div {
+      white-space: pre-wrap;
+      word-break: break-all
+    }
+
+    /* Responsive grid for displaying bulb specifications and energy estimates */
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px 14px;
+    }
+
+    .info-grid .tile {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+
+    .info-grid .tile span {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .info-grid .tile b {
+      font-size: 15px;
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+
+    @media (max-width: 640px) {
+      .info-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    .in {
+      color: var(--ok)
+    }
+
+    .out {
+      color: var(--accent)
+    }
+
+    .sys {
+      color: var(--muted)
+    }
+  </style>
 </head>
-<body>  <!-- Start of visible page content -->
-<main>  <!-- Centered main column holding all dashboard cards -->
 
-<!-- ===========================================================================
-     SECTION B: HEADER & LIVE CONNECTIVITY PILLS
-     Shows whether the browser is connected to EMQX (WSS 8084) and whether
-     bridge.py at home is alive (checked via LWT + 5 s heartbeats).
-     =========================================================================== -->
-<header>
-  <h1>Smart Home Dashboard</h1>  <!-- Top dashboard heading -->
-  <!-- Live status pills: #p-broker tracks WSS session; #p-bridge tracks bridge.py watchdog -->
-  <div class="pills"><span id="p-broker" class="pill">broker: disconnected</span><span id="p-bridge" class="pill">bridge: unknown</span></div>
-</header>
+<body>
+  <main>
+    <!-- Dashboard title and connection status indicators -->
+    <header>
+      <h1>Smart Home Dashboard</h1>
+      <div class="pills"><span id="p-broker" class="pill">broker: disconnected</span><span id="p-bridge"
+          class="pill">bridge: unknown</span></div>
+    </header>
+    <!-- MQTT broker connection settings and authentication -->
+    <details class="card" id="conn" open>
+      <summary>Connection (MQTT v5 over WSS)</summary>
+      <div class="grid">
+        <label>Broker host<input id="host" type="text" value="l68ecd8c.ala.us-east-1.emqxsl.com"></label>
+        <label>WSS port<input id="port" type="number" value="8084"></label>
+        <label>Username<input id="user" type="text" autocomplete="username"></label>
+        <label>Password<input id="pass" type="password" autocomplete="current-password"></label>
+        <label>Device ID<input id="dev" type="text" value="cync_bulb_01"></label>
+      </div>
+      <div class="row" style="margin-top:12px"><button id="btn-conn">Connect</button><span
+          style="font-size:12px;color:var(--muted)">Credentials are typed here, never stored in the page source. Kept
+          for this browser tab only.</span></div>
+    </details>
 
-<!-- ===========================================================================
-     SECTION C: RUNTIME BROKER CONNECTION PANEL
-     Collects EMQX host, WSS port (8084), username, password, and Device ID at
-     runtime. Saved only in browser tab sessionStorage so secrets stay out of Git.
-     =========================================================================== -->
-<details class="card" id="conn" open>  <!-- Collapsible credentials drawer (starts open; closes on connect) -->
-  <summary>Connection (MQTT v5 over WSS)</summary>  <!-- Clickable toggle bar -->
-  <div class="grid">  <!-- Responsive grid holding the 5 connection input fields -->
-    <!-- Default EMQX Cloud Serverless broker hostname -->
-    <label>Broker host<input id="host" type="text" value="l68ecd8c.ala.us-east-1.emqxsl.com"></label>
-    <!-- EMQX MQTT-over-WebSocket-Secure port (8084) -->
-    <label>WSS port<input id="port" type="number" value="8084"></label>
-    <!-- EMQX ACL username entered by user at runtime -->
-    <label>Username<input id="user" type="text" autocomplete="username"></label>
-    <!-- Masked EMQX password entered at runtime -->
-    <label>Password<input id="pass" type="password" autocomplete="current-password"></label>
-    <!-- Logical device_id sent inside JSON commands to match bridge.py's DEVICE_ID -->
-    <label>Device ID<input id="dev" type="text" value="cync_bulb_01"></label>
-  </div>
-  <!-- Connect button triggers connect(); reminder explains sessionStorage privacy -->
-  <div class="row" style="margin-top:12px"><button id="btn-conn">Connect</button><span style="font-size:12px;color:var(--muted)">Credentials are typed here, never stored in the page source. Kept for this browser tab only.</span></div>
-</details>
+    <section class="card">
+      <!-- Remote control of bulb power, brightness and RGB color -->
+      <h2>Basement light</h2>
+      <div class="bulb">
+        <div class="swatch" id="swatch"></div>
+        <div class="ctrls">
+          <div class="row"><button class="switch" id="sw" role="switch" aria-checked="false" aria-label="Power"
+              disabled></button><b id="state">State unknown</b></div>
+          <div class="row"><label style="flex:1;min-width:200px"><span>Brightness: <span
+                  id="bri-v">80</span>%</span><input id="bri" type="range" min="1" max="100" value="80"></label></div>
+          <div class="row"><input id="col" type="color" value="#ff2d95"><label
+              style="display:flex;gap:6px;align-items:center;grid-auto-flow:column"><input id="usecol" type="checkbox">
+              send color</label><button id="apply" class="ghost" disabled>Apply brightness / color</button></div>
+        </div>
+      </div>
+      <!-- Track command publication, broker acknowledgment and device confirmation -->
+      <div class="steps">
+        <div class="step" id="s1">1 · Published</div>
+        <div class="step" id="s2">2 · Broker PUBACK</div>
+        <div class="step" id="s3">3 · Bridge confirmed</div>
+      </div>
+      <div id="msg"></div>
+    </section>
 
-<!-- ===========================================================================
-     SECTION D: BASEMENT LIGHT CONTROLS & 3-STEP DELIVERY PIPELINE
-     Lets the user switch power, set brightness (1-100%) and RGB color, and
-     watch commands cross all 3 stages: Published -> Broker PUBACK -> Confirmed.
-     =========================================================================== -->
-<section class="card">
-  <h2>Basement light</h2>  <!-- Section heading -->
-  <div class="bulb">  <!-- Left: live bulb swatch; Right: switch/slider/color controls -->
-    <div class="swatch" id="swatch"></div>  <!-- Glowing preview circle styled dynamically by draw() -->
-    <div class="ctrls">  <!-- Vertical stack of control rows -->
-      <!-- Accessible power switch (disabled until bridge is online) + live state label -->
-      <div class="row"><button class="switch" id="sw" role="switch" aria-checked="false" aria-label="Power" disabled></button><b id="state">State unknown</b></div>
-      <!-- 1-100% brightness slider matching bridge.py validation rules -->
-      <div class="row"><label style="flex:1;min-width:200px"><span>Brightness: <span id="bri-v">80</span>%</span><input id="bri" type="range" min="1" max="100" value="80"></label></div>
-      <!-- RGB color picker, optional "send color" checkbox, and Apply button -->
-      <div class="row"><input id="col" type="color" value="#ff2d95"><label style="display:flex;gap:6px;align-items:center;grid-auto-flow:column"><input id="usecol" type="checkbox"> send color</label><button id="apply" class="ghost" disabled>Apply brightness / color</button></div>
-    </div>
-  </div>
-  <div class="steps">  <!-- 3-step live delivery confirmation pipeline -->
-    <div class="step" id="s1">1 · Published</div>  <!-- Stage 1: handed command to MQTT.js -->
-    <div class="step" id="s2">2 · Broker PUBACK</div>  <!-- Stage 2: EMQX acknowledged QoS 1 receipt -->
-    <div class="step" id="s3">3 · Bridge confirmed</div>  <!-- Stage 3: bridge.py confirmed via status topic -->
-  </div>
-  <div id="msg"></div>  <!-- Empty feedback/error line populated dynamically by setMsg() -->
-</section>
+    <section class="card">
+      <!-- Display device specifications and estimated power consumption -->
+      <h2>Bulb details</h2>
+      <div class="info-grid" id="info"></div>
+      <p style="font-size:12px;color:var(--muted);margin:10px 0 0">Cync bulbs do not report real power use. Power and
+        energy are estimates: rated wattage × brightness.</p>
+    </section>
 
-<!-- ===========================================================================
-     SECTION E: BULB DETAILS & ESTIMATED POWER / ENERGY GRID
-     Populated dynamically by drawInfo() from retained home/room1/bulb/info
-     metadata, live heartbeat flags, and local wattage/Wh estimates.
-     =========================================================================== -->
-<section class="card">
-  <h2>Bulb details</h2>  <!-- Section heading -->
-  <div class="info-grid" id="info"></div>  <!-- Empty 4-column grid populated by drawInfo() -->
-  <!-- Disclaimer explaining wattage/Wh are locally estimated from rated_watts * brightness -->
-  <p style="font-size:12px;color:var(--muted);margin:10px 0 0">Cync bulbs do not report real power use. Power and energy are estimates: rated wattage × brightness.</p>
-</section>
+    <section class="card">
+      <!-- Display MQTT latency and system response time measurements -->
+      <h2>Measurements</h2>
+      <div class="metrics">
+        <div class="metric"><b id="m-rtt">-</b><span>click → confirmation (ms)</span></div>
+        <div class="metric"><b id="m-puback">-</b><span>publish → broker PUBACK (ms)</span></div>
+        <div class="metric"><b id="m-bridge">-</b><span>bridge → Cync round trip (ms)</span></div>
+        <div class="metric"><b id="m-avg">-</b><span>average of last 10 (ms)</span></div>
+      </div>
+    </section>
 
-<!-- ===========================================================================
-     SECTION F: DECOMPOSED LATENCY MEASUREMENTS
-     Splits end-to-end RTT into browser->EMQX PUBACK, bridge->Cync round trip,
-     total click-to-confirmation latency, and a 10-trial rolling average.
-     =========================================================================== -->
-<section class="card">
-  <h2>Measurements</h2>  <!-- Section heading -->
-  <div class="metrics">  <!-- 4 millisecond telemetry counters -->
-    <div class="metric"><b id="m-rtt">–</b><span>click → confirmation (ms)</span></div>  <!-- Full UI RTT -->
-    <!-- Time from publish() to broker PUBACK -->
-    <div class="metric"><b id="m-puback">–</b><span>publish → broker PUBACK (ms)</span></div>
-    <!-- bridge.py's measured bridge->Cync ms -->
-    <div class="metric"><b id="m-bridge">–</b><span>bridge → Cync round trip (ms)</span></div>
-    <div class="metric"><b id="m-avg">–</b><span>average of last 10 (ms)</span></div>  <!-- Rolling 10-trial mean -->
-  </div>
-</section>
+    <section class="card">
+      <!-- Display incoming, outgoing and system MQTT messages -->
+      <h2>Message log</h2>
+      <div id="log"></div>
+    </section>
+  </main>
+  <!-- Load MQTT.js for browser-based MQTT communication -->
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+  <script>
 
-<!-- ===========================================================================
-     SECTION G: LIVE MQTT MESSAGE LOG
-     Shows up to 60 recent incoming/outgoing MQTT messages and system notices
-     (excluding noisy 5-second heartbeats) for live diagnostics and demo logs.
-     =========================================================================== -->
-<section class="card">
-  <h2>Message log</h2>  <!-- Section heading -->
-  <div id="log"></div>  <!-- Empty scrolling box populated by log() -->
-</section>
-</main>
+    // Javascript Section
+    // System communication flow:
+    // Website <-> EMQX broker <-> Python bridge <-> Cync cloud <-> Bulb
+    //
+    // The website uses MQTT over WSS on port 8084.
+    // The Python bridge uses MQTT over TCP/TLS on port 8883.
+    // Both establish independent connections to the broker.
 
-<!-- Loads MQTT.js v5.10.1 from CDN so the browser can speak MQTT v5.0 over WSS -->
-<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+    //Shortcut for accessing HTML elements by ID
+    const $ = id => document.getElementById(id);
+    // MQTT topics used to communicate with Python bridge
+    const T_SET = "home/room1/bulb/set", T_STATUS = "home/room1/bulb/status", T_BRIDGE = "home/room1/bulb/bridge", T_HB = "home/room1/bulb/heartbeat", T_INFO = "home/room1/bulb/info";
+    // Max time the website waits for a matching command response
+    // Set to 4000 to match the 4-second UI timeout in the project plan exactly.
+    const UI_TIMEOUT = 4000;
+    // Track MQTT connection, bridge, availability, pending commands and bulb power
+    let client = null, bridgeUp = false, inflight = null, isOn = false;
+    // Track Connection timing, device information and energy consumption
+    let lastHb = 0, connectedAt = 0, lastState = null, info = null, hbData = null, energyWh = 0;
+    // Store recent confirmed command round-trip times
+    const rtts = [];
+    // Save and retrieve connection settings for the current browser session
+    const store = {
+      get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+      set(k, v) { try { sessionStorage.setItem(k, v); } catch (e) { } }
+    };
+    // Restore previously entered connection settings
+    ["host", "port", "user", "pass", "dev"].forEach(id => { const v = store.get("sh_" + id); if (v !== null) $(id).value = v; });
 
-<!-- ===========================================================================
-     SECTION H: DASHBOARD APPLICATION LOGIC (JAVASCRIPT)
-     =========================================================================== -->
-<script>
-// =============================================================================
-// JS SECTION 1: DOM HELPER, MQTT TOPIC CONSTANTS, TIMEOUT, & STATE VARIABLES
-// =============================================================================
-// Locks in the exact MQTT topics matching bridge.py, defines UI_TIMEOUT, and
-// initializes state variables for connection, watchdog, bulb state, and RTTs.
+    // Update the broker or bridge connection status indicator
+    function pill(id, text, cls) { const el = $("p-" + id); el.textContent = id + ": " + text; el.className = "pill " + (cls || ""); }
+    // Display timestamped messages and keep the latest 60 log entries
+    function log(dir, topic, text) {
+      const d = document.createElement("div"); d.className = dir;
+      d.textContent = new Date().toLocaleTimeString() + "  " + ({ in: "←", out: "→", sys: "·" }[dir]) + " " + (topic ? topic + "  " : "") + text;
+      const box = $("log"); box.prepend(d); while (box.children.length > 60) box.lastChild.remove();
+    }
+    // Update the three command acknowledgment indicators
+    // a. Published: website initiates command publication.
+    // b. PUBACK: broker acknowledges the MQTT QoS 1 message.
+    // c. Bridge confirmed: bridge reports device confirmation.
+    function steps(a, b, c) { ["s1", "s2", "s3"].forEach((id, i) => $(id).className = "step " + ([a, b, c][i] || "")); }
+    // Check whether the system is ready to send another command
+    function canSend() { return client && client.connected && bridgeUp && !inflight; }
+    // Enable or disable bulb controls based on system readiness
+    function refresh() { const ok = canSend(); $("sw").disabled = !ok; $("apply").disabled = !ok; }
+    // Display command status and error messages on the dashboard
+    function setMsg(t) { $("msg").textContent = t; }
 
-const $ = id => document.getElementById(id);  // Shorthand DOM lookup: $("sw") == document.getElementById("sw")
-// Exact 5 MQTT topics matching bridge.py: command set, status replies, LWT bridge, 5 s heartbeat, retained info
-const T_SET = "home/room1/bulb/set", T_STATUS = "home/room1/bulb/status", T_BRIDGE = "home/room1/bulb/bridge", T_HB = "home/room1/bulb/heartbeat", T_INFO = "home/room1/bulb/info";
-// The bridge waits up to 3 s for Cync to confirm, so 4 s lets its "unconfirmed" reply arrive.
-// Set to 3000 to match the 3-second UI timeout in the project plan exactly.
-const UI_TIMEOUT = 4000;  // Max ms UI waits for bridge status before unlocking controls
+    // Store the previous bridge connection status
+    let lastBridge = null;
+    //monitor bridge availability using heartbeat messages
+    function checkBridge() {
+      const now = performance.now();
+      let s = "unknown";
+      if (client && client.connected) {
+        // Bridge is online if heartbeat was received within 12 seconds
+        if (lastHb > 0 && now - lastHb < 12000) s = "up";
+        // Allow 8 seconds for the first heartbeat after connecting
+        else if (lastHb === 0 && now - connectedAt < 8000) s = "checking";
+        // Mark the bridge as offline if no recent heartbeat is received
+        else s = "down";
+      }
+      bridgeUp = s === "up";
+      if (s === "up") pill("bridge", "online", "ok");
+      else if (s === "checking") pill("bridge", "checking…", "warn");
+      else if (s === "down") pill("bridge", "not running", "bad");
+      else pill("bridge", "unknown", "");
+      if (s === "down" && lastBridge !== "down") setMsg("Bridge is not running. Start bridge.py on the home computer; commands are disabled until it is.");
+      if (s === "up" && lastBridge === "down") setMsg("Bridge is back online.");
+      lastBridge = s;
+      draw(); drawInfo(); refresh();
+    }
 
-// Active MQTT client, bridge health flag, pending command object, and cached power boolean
-let client = null, bridgeUp = false, inflight = null, isOn = false;
-// Watchdog timestamps (ms), cached state/info/heartbeat objects, and cumulative Wh estimate
-let lastHb = 0, connectedAt = 0, lastState = null, info = null, hbData = null, energyWh = 0;
-const rtts = [];  // Rolling list storing up to the last 10 confirmed RTTs for m-avg
+    // save the latest reported bulb state and update the display
+    function render(v) { if (v) { lastState = v; draw(); } }
+    // Update the virtual bulb using its reported power, brightness and color
+    function draw() {
+      const v = lastState; if (!v) return;
+      // set the virtual bulb color and glow based on reported RGB and brightness
+      isOn = v.on === true;
+      $("sw").setAttribute("aria-checked", String(isOn));
+      const bri = typeof v.brightness === "number" ? v.brightness : null;
+      $("state").textContent = (isOn ? "On" : v.on === false ? "Off" : "State unknown") + (isOn && bri !== null ? " · " + bri + "%" : "") + (bridgeUp ? "" : " (last known)");
+      const sw = $("swatch");
+      if (isOn) {
+        const c = Array.isArray(v.rgb) && v.rgb.length === 3 ? v.rgb : [255, 214, 150];
+        const a = bri !== null ? Math.max(0.25, bri / 100) : 1;
+        sw.style.background = `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+        sw.style.boxShadow = `0 0 40px rgba(${c[0]},${c[1]},${c[2]},${a * 0.7})`;
+      } else { sw.style.background = ""; sw.style.boxShadow = "none"; }
+    }
 
+    // estimate current power consumption using rated wattage and brightness
+    function estWatts() {
+      if (!bridgeUp || !info || !lastState || lastState.on !== true) return 0;
+      const b = typeof lastState.brightness === "number" ? lastState.brightness : 100;
+      return info.rated_watts * b / 100;
+    }
+    // Display bulb specifications, connectivity and estimated power and energy
+    function drawInfo() {
+      const i = info || {}, h = hbData || {};
+      const yn = x => !bridgeUp ? null : x === true ? "yes" : x === false ? "no" : null;
+      // organize device information into labeled dashboard measurements
+      const rows = [
+        ["Name", i.name], ["Model", i.model], ["Cync ID", i.cync_id], ["MAC", i.mac],
+        ["Online (Cync)", yn(h.bulb_online)], ["Wi-Fi connected", yn(h.bulb_wifi)],
+        ["Firmware", i.firmware],
+        ["Rated power", i.rated_watts != null ? i.rated_watts + " W" : null],
+        ["Rated output", i.lumens ? i.lumens + " lm @ " + i.voltage + " V" : null],
+        ["Est. draw now", i.rated_watts != null && bridgeUp ? estWatts().toFixed(1) + " W (est.)" : null],
+        ["Est. energy this session", i.rated_watts != null ? energyWh.toFixed(3) + " Wh" : null]
+      ];
+      // Dynamically generate the bulb information tiles,
+      // displaying each measurement label above its reported value
+      $("info").replaceChildren(...rows.map(([k, v]) => {
+        const d = document.createElement("div"); d.className = "tile";
+        const l = document.createElement("span"); l.textContent = k;
+        const b = document.createElement("b"); b.textContent = v == null || v === "" ? "–" : String(v);
+        d.append(l, b); return d;
+      }));
+    }
 
-// =============================================================================
-// JS SECTION 2: TAB-SCOPED CREDENTIAL STORAGE (sessionStorage)
-// =============================================================================
-// Saves Connection fields inside this browser tab's sessionStorage so page
-// refreshes don't wipe them, while closing the tab deletes them automatically.
-
-const store = {  // Safe wrapper around sessionStorage (won't crash if browser blocks storage)
-  get(k){ try { return sessionStorage.getItem(k); } catch(e){ return null; } },  // Read key k or return null
-  set(k,v){ try { sessionStorage.setItem(k,v); } catch(e){} }  // Write key/value to tab sessionStorage
-};
-// On load, restore any previously typed Connection fields stored under "sh_<id>"
-["host","port","user","pass","dev"].forEach(id => { const v = store.get("sh_"+id); if (v !== null) $(id).value = v; });
-
-
-// =============================================================================
-// JS SECTION 3: UI HELPERS (PILLS, LOGGING, PIPELINE STEPS, & CONTROL LOCKS)
-// =============================================================================
-// Helper functions that update header status badges, add timestamped log rows,
-// highlight the 3-step pipeline, and lock/unlock buttons safely.
-
-// Updates #p-broker or #p-bridge pill text and CSS status class ("ok", "warn", "bad", or "")
-function pill(id, text, cls){ const el = $("p-"+id); el.textContent = id + ": " + text; el.className = "pill " + (cls||""); }
-function log(dir, topic, text){  // Prepends a timestamped entry ("in", "out", or "sys") to #log
-  const d = document.createElement("div"); d.className = dir;  // Create styled row element
-  // Safely build plain-text line: wall-clock time + arrow (←/→/·) + topic + payload
-  d.textContent = new Date().toLocaleTimeString() + "  " + ({in:"←",out:"→",sys:"·"}[dir]) + " " + (topic ? topic + "  " : "") + text;
-  // Insert newest row at top and trim oldest rows past 60 entries
-  const box = $("log"); box.prepend(d); while (box.children.length > 60) box.lastChild.remove();
-}
-// Applies state classes ("done", "warn", "bad", "") to #s1, #s2, #s3
-function steps(a,b,c){ ["s1","s2","s3"].forEach((id,i) => $(id).className = "step " + ([a,b,c][i]||"")); }
-function canSend(){ return client && client.connected && bridgeUp && !inflight; }  // Ready only if connected, bridge up, and idle
-function refresh(){ const ok = canSend(); $("sw").disabled = !ok; $("apply").disabled = !ok; }  // Lock/unlock light controls
-function setMsg(t){ $("msg").textContent = t; }  // Display plain-text feedback under the 3-step pipeline
-
-
-// =============================================================================
-// JS SECTION 4: BRIDGE LIVENESS WATCHDOG (LWT + 12-SECOND HEARTBEAT)
-// =============================================================================
-// Runs on message events and every 1 s. Combines instant "offline" notices from
-// home/room1/bulb/bridge (LWT / clean Ctrl+C exit) with a 12-second heartbeat
-// timer so controls disable immediately whenever bridge.py stops running.
-
-let lastBridge = null;  // Remembers previous bridge state so transition alerts fire once
-function checkBridge(){  // Evaluates whether bridge.py is alive right now
-  const now = performance.now();  // Current monotonic browser clock (ms)
-  let s = "unknown";  // Default when disconnected from EMQX
-  if (client && client.connected) {  // Only judge bridge status while broker connection is active
-    if (lastHb > 0 && now - lastHb < 12000) s = "up";  // Live heartbeat received < 12 s ago -> online
-    else if (lastHb === 0 && now - connectedAt < 8000) s = "checking";  // First 8 s after connect -> wait for 5 s pulse
-    else s = "down";  // Silent > 12 s or reset by LWT "offline" -> not running
-  }
-  bridgeUp = s === "up";  // Update global bridgeUp flag for canSend() and estWatts()
-  if (s === "up") pill("bridge","online","ok");  // Green "bridge: online" pill
-  else if (s === "checking") pill("bridge","checking…","warn");  // Amber "bridge: checking…" pill
-  else if (s === "down") pill("bridge","not running","bad");  // Red "bridge: not running" pill
-  else pill("bridge","unknown","");  // Neutral "bridge: unknown" pill
-  // Alert once when transitioning down or recovering back online
-  if (s === "down" && lastBridge !== "down") setMsg("Bridge is not running. Start bridge.py on the home computer; commands are disabled until it is.");
-  if (s === "up" && lastBridge === "down") setMsg("Bridge is back online.");
-  lastBridge = s;  // Save state for next transition check
-  draw(); drawInfo(); refresh();  // Sync "(last known)" text, live tiles, and control locks
-}
-
-
-// =============================================================================
-// JS SECTION 5: BULB VISUAL RENDERING & POWER / ENERGY ESTIMATION
-// =============================================================================
-// Keeps the glowing circle, switch position, state label, and 11 hardware/energy
-// tiles synchronized with telemetry from bridge.py.
-
-function render(v){ if (v) { lastState = v; draw(); } }  // Cache non-null bulb state {on, brightness, rgb} and redraw
-function draw(){  // Updates power toggle, state caption, and glowing circle swatch
-  const v = lastState; if (!v) return;  // Do nothing until first status payload arrives
-  isOn = v.on === true;  // Treat explicit boolean true as ON
-  $("sw").setAttribute("aria-checked", String(isOn));  // Slide CSS toggle knob to match state
-  const bri = typeof v.brightness === "number" ? v.brightness : null;  // Read numeric brightness if available
-  // Build readable caption like "On · 80%" or "Off (last known)" when bridge is down
-  $("state").textContent = (isOn ? "On" : v.on === false ? "Off" : "State unknown") + (isOn && bri !== null ? " · " + bri + "%" : "") + (bridgeUp ? "" : " (last known)");
-  const sw = $("swatch");  // Grab preview circle element
-  if (isOn) {  // When ON, apply RGB (or warm white fallback) and brightness-scaled glow
-    const c = Array.isArray(v.rgb) && v.rgb.length === 3 ? v.rgb : [255,214,150];  // Bulb RGB or warm white fallback
-    const a = bri !== null ? Math.max(0.25, bri/100) : 1;  // Opacity scaled by brightness (0.25 min)
-    sw.style.background = `rgba(${c[0]},${c[1]},${c[2]},${a})`;  // Set RGBA circle fill
-    sw.style.boxShadow = `0 0 40px rgba(${c[0]},${c[1]},${c[2]},${a*0.7})`;  // Add matching 40 px outer glow
-  } else { sw.style.background = ""; sw.style.boxShadow = "none"; }  // Reset to gray CSS off state
-}
-
-function estWatts(){  // Estimates instantaneous power draw (rated_watts * brightness%)
-  if (!bridgeUp || !info || !lastState || lastState.on !== true) return 0;  // 0 W when offline, no info, or bulb off
-  const b = typeof lastState.brightness === "number" ? lastState.brightness : 100;  // Default to 100% if missing
-  return info.rated_watts * b / 100;  // Linear power estimate in watts
-}
-function drawInfo(){  // Rebuilds all 11 metadata and energy tiles inside #info
-  const i = info || {}, h = hbData || {};  // Use cached info/heartbeat or empty fallback objects
-  // Show "yes"/"no" only while bridge is live; otherwise show "–"
-  const yn = x => !bridgeUp ? null : x === true ? "yes" : x === false ? "no" : null;
-  const rows = [  // Ordered [label, value] pairs populating the 4-column .info-grid
-    ["Name", i.name],  // Friendly bulb name from Cync (e.g., "Basement Light")
-    ["Model", i.model],  // Hardware model ("Full Color Direct Connect A19 (3in1)")
-    ["Cync ID", i.cync_id],  // Internal Cync device identifier
-    ["MAC", i.mac],  // Bulb's Wi-Fi MAC address
-    ["Online (Cync)", yn(h.bulb_online)],  // Whether Cync cloud reports the bulb online
-    ["Wi-Fi connected", yn(h.bulb_wifi)],  // Whether the bulb is connected to home Wi-Fi
-    ["Firmware", i.firmware],
-    ["Rated power", i.rated_watts != null ? i.rated_watts + " W" : null],  // e.g. "9.5 W"
-    ["Rated output", i.lumens ? i.lumens + " lm @ " + i.voltage + " V" : null],  // e.g. "800 lm @ 120 V"
-    ["Est. draw now", i.rated_watts != null && bridgeUp ? estWatts().toFixed(1) + " W (est.)" : null],  // Live W
-    ["Est. energy this session", i.rated_watts != null ? energyWh.toFixed(3) + " Wh" : null]  // Cumulative Wh
-  ];
-  // Build and swap all 11 .tile elements cleanly in one DOM update
-  $("info").replaceChildren(...rows.map(([k, v, cls]) => {
-    const d = document.createElement("div"); d.className = "tile" + (cls ? " " + cls : "");  // Create .tile wrapper
-    const l = document.createElement("span"); l.textContent = k;  // Set tile caption
-    const b = document.createElement("b"); b.textContent = v == null || v === "" ? "–" : String(v);  // Set value or "–"
-    d.append(l, b); return d;  // Combine caption + value into tile
-  }));
-}
-
-
-// =============================================================================
-// JS SECTION 6: EMQX WEBSOCKET SECURE (WSS) CONNECTION & ACL CHECK
-// =============================================================================
-// Opens an encrypted MQTT v5.0 over WSS connection to EMQX port 8084 using
-// runtime credentials, subscribes to the 4 inbound bulb topics at QoS 1, flags
-// EMQX ACL denials, and binds reconnect/close/error/message listeners.
-
-function connect(){  // Connects (or reconnects) the browser to EMQX Cloud over WSS
-  // Save form inputs in tab-scoped sessionStorage before connecting
-  ["host","port","user","pass","dev"].forEach(id => store.set("sh_"+id, $(id).value));
-  const url = `wss://${$("host").value.trim()}:${$("port").value.trim()}/mqtt`;  // Construct wss://host:8084/mqtt URL
-  pill("broker","connecting…","warn"); log("sys","","connecting to " + url);  // Update badge and log attempt
-  client = mqtt.connect(url, {  // Initialize MQTT.js v5.10.1 WebSocket client
-    username: $("user").value, password: $("pass").value,  // Runtime EMQX username & password
-    clientId: "web_dash_" + Math.random().toString(16).slice(2,8),  // Unique random clientId per tab
-    // MQTT v5.0, clean session, 30 s keepalive PINGREQ, 3 s reconnect, 8 s connect timeout
-    protocolVersion: 5, clean: true, keepalive: 30, reconnectPeriod: 3000, connectTimeout: 8000
-  });
-  client.on("connect", () => {  // Fires when EMQX accepts CONNECT and returns CONNACK
-    // Start 8 s heartbeat grace, turn broker pill green, and log TLS connection
-    connectedAt = performance.now(); lastHb = 0; pill("broker","connected","ok"); log("sys","","connected (MQTT v5 over TLS)");
-    // Subscribe to all 4 inbound topics at QoS 1 and check EMQX ACL permissions
-    client.subscribe([T_STATUS, T_BRIDGE, T_HB, T_INFO], {qos:1}, (err, granted) => {
-      // MQTT v5 returns reason codes >= 0x80 (qos > 2) if EMQX ACL blocks subscription
-      if (err || (granted||[]).some(g => g.qos > 2)) { log("sys","","subscribe denied - check the user’s ACL in EMQX"); setMsg("Subscribe was refused by the broker. Check the user’s authorization rules."); }
-      else { log("sys","","subscribed to status + bridge topics"); $("conn").open = false; }  // Collapse drawer on success
-    });
-    refresh();  // Re-evaluate button states
-  });
-  client.on("reconnect", () => pill("broker","reconnecting…","warn"));  // Amber pill while auto-reconnecting
-  client.on("close", () => { pill("broker","disconnected","bad"); lastHb = 0; checkBridge(); });  // Red pill + lock on close
-  // Log and display auth, TLS, or network errors
-  client.on("error", e => { log("sys","","error: " + e.message); setMsg("Connection error: " + e.message); });
-  client.on("message", onMessage);  // Route every incoming MQTT packet to onMessage()
-}
-
-
-// =============================================================================
-// JS SECTION 7: INCOMING MESSAGE ROUTER & LATENCY / PIPELINE COMPLETION
-// =============================================================================
-// Decodes incoming MQTT messages, handles instant LWT "offline", ignores stale
-// retained heartbeats, updates bulb details/state, and finalizes m-rtt,
-// m-bridge, and rolling 10-trial m-avg when bridge.py replies to our msg_id.
-
-function onMessage(topic, payload, packet){  // Called for every incoming MQTT PUBLISH packet
-  const text = new TextDecoder().decode(payload);  // Decode binary UTF-8 Uint8Array into a JS string
-  if (topic !== T_HB) log("in", topic, text);  // Log everything except 5 s heartbeats to avoid log spam
-  // Immediate bridge offline lock when LWT or clean Ctrl+C "offline" arrives on T_BRIDGE
-  if (topic === T_BRIDGE) { if (text.trim() === "offline") { lastHb = 0; connectedAt = 0; checkBridge(); } return; }
-  if (topic === T_HB) {  // Handle 5 s liveness pulse on home/room1/bulb/heartbeat
-    if (packet && packet.retain) return;          // only live heartbeats count (ignore stale retained packets)
-    try { hbData = JSON.parse(text); } catch(e) { return; }  // Parse {ts, bulb_online, bulb_wifi}
-    lastHb = performance.now(); checkBridge(); return;  // Reset 12 s watchdog timer and refresh UI
-  }
-  if (topic === T_INFO) { try { info = JSON.parse(text); } catch(e) {} drawInfo(); return; }  // Load bulb metadata
-  if (topic !== T_STATUS) return;  // Ignore any unrelated topic
-  let d; try { d = JSON.parse(text); } catch(e){ return; }  // Parse status JSON {msg_id, value, ack_status, latency_ms}
-  render(d.value);  // Update bulb swatch/switch (also covers boot and external Cync app updates)
-  if (inflight && d.msg_id === inflight.id) finish(d);  // Finalize pipeline + latency if msg_id matches active command
-}
-
-function finish(d){  // Completes active command pipeline and updates RTT Measurements
-  clearTimeout(inflight.timer);  // Cancel UI_TIMEOUT fallback timer
-  const rtt = Math.round(performance.now() - inflight.t0);  // Measure total click-to-confirmation ms
-  $("m-rtt").textContent = rtt;  // Display total RTT (m-rtt)
-  if (typeof d.latency_ms === "number") $("m-bridge").textContent = d.latency_ms;  // Display bridge->Cync ms (m-bridge)
-  const ack = d.ack_status;  // Inspect bridge.py's verdict ("confirmed", "unconfirmed", "rejected", "error")
-  if (ack === "confirmed") {  // Cync confirmed within bridge.py's 3 s window
-    steps("done","done","done"); setMsg("Confirmed by the bulb via the Cync cloud in " + rtt + " ms.");  // All 3 steps green
-    rtts.push(rtt); if (rtts.length > 10) rtts.shift();  // Keep rolling window of last 10 confirmed RTTs
-    // Recompute and display rolling 10-trial average latency (m-avg)
-    $("m-avg").textContent = Math.round(rtts.reduce((a,b)=>a+b,0)/rtts.length);
-  } else if (ack === "unconfirmed") {  // Sent to Cync, but push callback took > 3 s
-    steps("done","done","warn"); setMsg("Bridge sent the command but Cync did not confirm it in time.");  // Step 3 amber
-  } else {  // "rejected" (bad JSON/schema) or "error" (Cync 8 s timeout / failure)
-    steps("done","done","bad"); setMsg("Bridge reported: " + ack + ". Check the bridge log.");  // Step 3 red
-  }
-  inflight = null; refresh();  // Clear command lock and re-enable buttons
-}
-
-
-// =============================================================================
-// JS SECTION 8: OUTGOING COMMAND PUBLISHER & 4000 MS UI TIMEOUT
-// =============================================================================
-// Builds schema-compliant JSON commands with unique msg_ids, starts the
-// 4000 ms UI_TIMEOUT guard, publishes at QoS 1, and records m-puback on PUBACK.
-
-function send(action){  // Builds and publishes an "ON" or "OFF" JSON command to home/room1/bulb/set
-  if (!canSend()) return;  // Ignore clicks unless connected, bridge up, and no command in flight
-  const id = "web-" + Date.now().toString(36) + Math.floor(Math.random()*1000);  // Unique msg_id for dedup/matching
-  const cmd = { msg_id:id, device_id:$("dev").value.trim(), action, timestamp:Math.floor(Date.now()/1000) };  // Core JSON
-  if (action === "ON") {  // Attach brightness and optional RGB only on ON commands
-    cmd.brightness = +$("bri").value;  // Numeric brightness 1..100
-    // If "send color" checked, convert #rrggbb hex string into [R, G, B] integers (0..255)
-    if ($("usecol").checked) { const h = $("col").value; cmd.rgb = [1,3,5].map(i => parseInt(h.slice(i,i+2),16)); }
-  }
-  const t0 = performance.now();  // Start stopwatch when user clicks switch/Apply
-  inflight = { id, t0, timer: setTimeout(() => {  // Track active command + 4000 ms timeout fallback
-    // Mark stage 3 failed (and stage 2 failed if broker PUBACK wasn't received)
-    steps("done", inflight && inflight.acked ? "done" : "bad", "bad");
-    // Explain timeout cleanly without locking the UI permanently
-    setMsg("No confirmation within " + UI_TIMEOUT/1000 + " s. The command may still be applied; state will update if it arrives.");
-    inflight = null; refresh();  // Unlock controls after timeout
-  }, UI_TIMEOUT) };
-  steps("done","",""); setMsg("Command sent…"); refresh();  // Light up stage 1 and lock controls while waiting
-  const body = JSON.stringify(cmd); log("out", T_SET, body);  // Serialize JSON and log outbound message
-  client.publish(T_SET, body, {qos:1}, err => {  // Publish with QoS 1; callback fires upon EMQX PUBACK
-    // Abort cleanly if publish failed locally or broker rejected it
-    if (err) { clearTimeout(inflight.timer); steps("bad","",""); setMsg("Publish failed: " + err.message); inflight = null; refresh(); return; }
-    // If still matching active command, mark stage 2 green and display browser->EMQX PUBACK ms (m-puback)
-    if (inflight && inflight.id === id) { inflight.acked = true; steps("done","done",""); $("m-puback").textContent = Math.round(performance.now() - t0); }
-  });
-}
-
-
-// =============================================================================
-// JS SECTION 9: EVENT LISTENERS, 1-SECOND WATCHDOG TICK, & INITIAL RENDER
-// =============================================================================
-// Connects UI inputs to send()/connect(), ticks every 1 s to accumulate
-// estimated Wh energy and enforce the 12 s watchdog, and draws empty tiles.
-
-// Clicking Connect closes any prior client and starts a fresh WSS session
-$("btn-conn").onclick = () => { if (client) { client.end(true); client = null; } connect(); };
-$("sw").onclick = () => send(isOn ? "OFF" : "ON");  // Power switch toggles opposite of current state
-$("apply").onclick = () => send("ON");  // Apply sends ON with slider brightness (and RGB if checked)
-$("bri").oninput = e => { $("bri-v").textContent = e.target.value; };  // Live brightness percentage readout
-$("col").oninput = () => { $("usecol").checked = true; };  // Picking a color auto-enables "send color"
-// Every 1000 ms: integrate estimated energy (W / 3600 = Wh) and check 12 s heartbeat watchdog
-setInterval(() => { energyWh += estWatts() / 3600; checkBridge(); }, 1000);
-drawInfo();  // Render 11 placeholder "–" tiles inside Bulb details on initial load
-</script>
+    // establish a secure MQTT connection to the EMQX cloud broker
+    function connect() {
+      // Save entered connection settings in browser session storage
+      ["host", "port", "user", "pass", "dev"].forEach(id => store.set("sh_" + id, $(id).value));
+      // Construct the secure WebSocket URL using the broker host and port
+      const url = `wss://${$("host").value.trim()}:${$("port").value.trim()}/mqtt`;
+      pill("broker", "connecting…", "warn"); log("sys", "", "connecting to " + url);
+      // Configure MQTT authentication, protocol version and connection parameters
+      client = mqtt.connect(url, {
+        username: $("user").value, password: $("pass").value,
+        clientId: "web_dash_" + Math.random().toString(16).slice(2, 8),
+        protocolVersion: 5, clean: true, keepalive: 30, reconnectPeriod: 3000, connectTimeout: 8000
+      });
+      // handle successful MQTT connection and initialize subscriptions
+      client.on("connect", () => {
+        connectedAt = performance.now(); lastHb = 0; pill("broker", "connected", "ok"); log("sys", "", "connected (MQTT v5 over TLS)");
+        //Subscribe to bulb status, bridge status, heartbeat and device information topics
+        client.subscribe([T_STATUS, T_BRIDGE, T_HB, T_INFO], { qos: 1 }, (err, granted) => {
+          if (err || (granted || []).some(g => g.qos > 2)) { log("sys", "", "subscribe denied - check the user’s ACL in EMQX"); setMsg("Subscribe was refused by the broker. Check the user’s authorization rules."); }
+          else { log("sys", "", "subscribed to status + bridge topics"); $("conn").open = false; }
+        });
+        refresh();
+      });
+      // Update the connection indicator during reconnection attempts
+      client.on("reconnect", () => pill("broker", "reconnecting…", "warn"));
+      // Handle broker disconnection and reset heartbeat tracking
+      client.on("close", () => { pill("broker", "disconnected", "bad"); lastHb = 0; checkBridge(); });
+      // Display MQTT connection errors
+      client.on("error", e => { log("sys", "", "error: " + e.message); setMsg("Connection error: " + e.message); });
+      // Process incoming MQTT messages
+      client.on("message", onMessage);
+    }
+    // Process incoming MQTT messages according to their topic
+    function onMessage(topic, payload, packet) {
+      // Convert the received payload into readable text
+      const text = new TextDecoder().decode(payload);
+      // Log incoming messages except routine heartbeats
+      if (topic !== T_HB) log("in", topic, text);
+      // Detect bridge offline notifications and update connection status
+      if (topic === T_BRIDGE) { if (text.trim() === "offline") { lastHb = 0; connectedAt = 0; checkBridge(); } return; }
+      // Process live heartbeat messages to verify bridge availability
+      if (topic === T_HB) {
+        // Retained messages are stored by the broker for new subscribers.
+        // retained heartbeats are ignored.
+        if (packet && packet.retain) return; // only live heartbeats count
+        try { hbData = JSON.parse(text); } catch (e) { return; }
+        // Record the heartbeat arrival time and refresh bridge status
+        lastHb = performance.now(); checkBridge(); return;
+      }
+      // Receive bulb specifications and update the device information display
+      if (topic === T_INFO) { try { info = JSON.parse(text); } catch (e) { } drawInfo(); return; }
+      // Only process bulb status messages beyond this point
+      if (topic !== T_STATUS) return;
+      // Convert the JSON response into a JavaScript object
+      let d; try { d = JSON.parse(text); } catch (e) { return; }
+      // Update the dashboard with the reported bulb state
+      render(d.value);
+      // Match the response to the pending command using its message ID
+      if (inflight && d.msg_id === inflight.id) finish(d);
+    }
+    // Process command responses and calculate network performance measurements
+    function finish(d) {
+      // Cancel the command timeout because a response was received
+      clearTimeout(inflight.timer);
+      // Calculate elapsed time between sending the command and receiving its response
+      const rtt = Math.round(performance.now() - inflight.t0);
+      $("m-rtt").textContent = rtt;
+      // Display the bridge's reported Cync processing latency
+      if (typeof d.latency_ms === "number") $("m-bridge").textContent = d.latency_ms;
+      // Determine whether the bridge confirmed the command
+      const ack = d.ack_status;
+      // Mark all acknowledgment stages as successful when confirmed
+      if (ack === "confirmed") {
+        steps("done", "done", "done"); setMsg("Confirmed by the bulb via the Cync cloud in " + rtt + " ms.");
+        // Store the latest 10 confirmed round-trip times and calculate their average
+        rtts.push(rtt); if (rtts.length > 10) rtts.shift();
+        $("m-avg").textContent = Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length);
+        // Display a warning if Cync did not confirm the command in time
+      } else if (ack === "unconfirmed") {
+        steps("done", "done", "warn"); setMsg("Bridge sent the command but Cync did not confirm it in time.");
+      } else {
+        steps("done", "done", "bad"); setMsg("Bridge reported: " + ack + ". Check the bridge log.");
+      }
+      // Clear the pending command and allow the next command to be sent
+      inflight = null; refresh();
+    }
+    // Construct and publish bulb control commands through MQTT
+    function send(action) {
+      // Prevent commands when the system is unavailable or busy
+      if (!canSend()) return;
+      // Generate a unique message ID for tracking the command response
+      const id = "web-" + Date.now().toString(36) + Math.floor(Math.random() * 1000);
+      // Construct the command object with device ID, action and timestamp
+      const cmd = { msg_id: id, device_id: $("dev").value.trim(), action, timestamp: Math.floor(Date.now() / 1000) };
+      // Include brightness and optional RGB color when turning the bulb on
+      if (action === "ON") {
+        cmd.brightness = +$("bri").value;
+        if ($("usecol").checked) { const h = $("col").value; cmd.rgb = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); }
+      }
+      // Record the command start time for latency measurements
+      const t0 = performance.now();
+      // Track the pending command and start the four-second response timeout
+      inflight = {
+        id, t0, timer: setTimeout(() => {
+          steps("done", inflight && inflight.acked ? "done" : "bad", "bad");
+          setMsg("No confirmation within " + UI_TIMEOUT / 1000 + " s. The command may still be applied; state will update if it arrives.");
+          inflight = null; refresh();
+        }, UI_TIMEOUT)
+      };
+      steps("done", "", ""); setMsg("Command sent…"); refresh();
+      // Convert the command object into JSON and log the outgoing message
+      const body = JSON.stringify(cmd); log("out", T_SET, body);
+      // Publish the command to the MQTT broker using QoS 1
+      client.publish(T_SET, body, { qos: 1 }, err => {
+        // Handle MQTT publication failures
+        if (err) { clearTimeout(inflight.timer); steps("bad", "", ""); setMsg("Publish failed: " + err.message); inflight = null; refresh(); return; }
+        // Record broker acknowledgment and calculate PUBACK latency
+        if (inflight && inflight.id === id) { inflight.acked = true; steps("done", "done", ""); $("m-puback").textContent = Math.round(performance.now() - t0); }
+      });
+    }
+    // Establish a new MQTT connection when the Connect button is clicked
+    $("btn-conn").onclick = () => { if (client) { client.end(true); client = null; } connect(); };
+    // Toggle the physical bulb between ON and OFF
+    $("sw").onclick = () => send(isOn ? "OFF" : "ON");
+    // Apply the selected brightness and optional color settings
+    $("apply").onclick = () => send("ON");
+    // Update the displayed brightness percentage as the slider moves
+    $("bri").oninput = e => { $("bri-v").textContent = e.target.value; };
+    // Automatically enable color transmission when a new color is selected
+    $("col").oninput = () => { $("usecol").checked = true; };
+    // Update estimated energy consumption and check bridge status every second
+    setInterval(() => { energyWh += estWatts() / 3600; checkBridge(); }, 1000);
+    // Initialize the bulb information display
+    drawInfo();
+  </script>
 </body>
+
 </html>
